@@ -10,7 +10,7 @@ def transform(t):
     orders["order_month"]=orders["order_purchase_timestamp"].dt.strftime("%Y-%m")
     fact=orders.copy()
     if "customers" in t:
-        fact=fact.merge(t["customers"][["customer_id","customer_unique_id","customer_state"]], on="customer_id", how="left")
+        fact=fact.merge(t["customers"][["customer_id","customer_unique_id","customer_state"]], on="customer_id", how="left", validate="many_to_one")
     if "items" in t:
         items=t["items"].copy()
         agg=items.groupby("order_id",as_index=False).agg(items_count=("order_item_id","count"),item_value=("price","sum"),freight=("freight_value","sum"))
@@ -29,9 +29,9 @@ def transform(t):
     fact_items=items.copy()
     if "products" in t and not fact_items.empty:
         products=t["products"].copy()
-        if "translation" in t: products=products.merge(t["translation"],on="product_category_name",how="left")
+        if "translation" in t: products=products.merge(t["translation"],on="product_category_name",how="left",validate="many_to_one")
         cols=[c for c in ["product_id","product_category_name","product_category_name_english"] if c in products]
-        fact_items=fact_items.merge(products[cols],on="product_id",how="left")
+        fact_items=fact_items.merge(products[cols],on="product_id",how="left",validate="many_to_one")
     out={"fact_orders":fact,"fact_order_items":fact_items}
     if "customers" in t: out["dim_customers"]=t["customers"].drop_duplicates("customer_id")
     if "products" in t: out["dim_products"]=products.drop_duplicates("product_id") if "translation" in t else t["products"].drop_duplicates("product_id")
