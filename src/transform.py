@@ -1,4 +1,8 @@
+import logging
+
 import pandas as pd, numpy as np
+
+log = logging.getLogger(__name__)
 
 def transform(t):
     orders=t["orders"].copy()
@@ -38,4 +42,6 @@ def transform(t):
     if "sellers" in t: out["dim_sellers"]=t["sellers"].drop_duplicates("seller_id")
     dates=pd.date_range(fact["order_purchase_timestamp"].min(),fact["order_purchase_timestamp"].max(),freq="D")
     out["dim_date"]=pd.DataFrame({"date":dates,"year":dates.year,"month":dates.month,"day":dates.day,"day_name":dates.day_name()})
+    for name, dataframe in out.items():
+        log.info("Transformed table=%s rows=%s", name, len(dataframe))
     return out

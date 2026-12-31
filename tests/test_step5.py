@@ -67,13 +67,14 @@ def _database_snapshot(database):
         conn.close()
 
 
-def test_full_load_writes_all_rows_and_primary_keys(tmp_path, monkeypatch):
+def test_full_load_writes_all_rows_and_primary_keys(tmp_path, monkeypatch, caplog):
     database = tmp_path / "warehouse.db"
     monkeypatch.setattr(load_module, "DB_PATH", database)
     monkeypatch.setattr(load_module, "PROCESSED", tmp_path / "processed")
     tables = _sample_tables()
 
-    load_module.load(tables)
+    with caplog.at_level("INFO"):
+        load_module.load(tables)
 
     with sqlite3.connect(database) as conn:
         assert _count(conn, "fact_orders") == len(tables["fact_orders"])
@@ -87,17 +88,28 @@ def test_full_load_writes_all_rows_and_primary_keys(tmp_path, monkeypatch):
         assert _primary_key_columns(conn, "dim_products") == ("product_id",)
         assert _primary_key_columns(conn, "dim_sellers") == ("seller_id",)
         assert _primary_key_columns(conn, "dim_date") == ("date",)
+    assert (
+        "Reconciliation passed table=fact_orders scope=full "
+        "transformed_rows=3 loaded_rows=3"
+    ) in caplog.text
+    assert (
+        "Reconciliation passed table=fact_order_items scope=full "
+        "transformed_rows=4 loaded_rows=4"
+    ) in caplog.text
 
 
-def test_incremental_january_rerun_does_not_duplicate_rows(tmp_path, monkeypatch):
+def test_incremental_january_rerun_does_not_duplicate_rows(
+    tmp_path, monkeypatch, caplog
+):
     database = tmp_path / "warehouse.db"
     monkeypatch.setattr(load_module, "DB_PATH", database)
     monkeypatch.setattr(load_module, "PROCESSED", tmp_path / "processed")
     tables = _sample_tables()
 
-    load_module.load(tables)
-    load_module.load(tables, month="2018-01")
-    load_module.load(tables, month="2018-01")
+    with caplog.at_level("INFO"):
+        load_module.load(tables)
+        load_module.load(tables, month="2018-01")
+        load_module.load(tables, month="2018-01")
 
     with sqlite3.connect(database) as conn:
         assert _count(conn, "fact_orders") == 3
@@ -121,6 +133,10 @@ def test_incremental_january_rerun_does_not_duplicate_rows(tmp_path, monkeypatch
             "GROUP BY order_id, order_item_id HAVING COUNT(*) > 1"
             ")"
         ).fetchone()[0] == 0
+    assert (
+        "Reconciliation passed table=fact_order_items "
+        "scope=month=2018-01 transformed_rows=3 loaded_rows=3"
+    ) in caplog.text
 
 
 def test_missing_required_csv_raises_with_filename(tmp_path, monkeypatch):
@@ -301,3 +317,29 @@ def test_mid_load_failure_rolls_back_existing_database(
         load_module.load(failing_tables)
 
     assert _database_snapshot(database) == before
+
+
+def test_reconciliation_failure_rolls_back_existing_database(
+    tmp_path, monkeypatch, caplog
+):
+    database = tmp_path / "warehouse.db"
+    monkeypatch.setattr(load_module, "DB_PATH", database)
+    monkeypatch.setattr(load_module, "PROCESSED", tmp_path / "processed")
+    tables = _sample_tables()
+    load_module.load(tables)
+    before = _database_snapshot(database)
+
+    count_rows = load_module._count_rows
+
+    def incorrect_count(conn, name, month=None):
+        actual = count_rows(conn, name, month)
+        return actual + 1 if name == "fact_orders" else actual
+
+    monkeypatch.setattr(load_module, "_count_rows", incorrect_count)
+    with caplog.at_level("ERROR"), pytest.raises(
+        RuntimeError, match="Row reconciliation failed for fact_orders"
+    ):
+        load_module.load(_sample_tables())
+
+    assert _database_snapshot(database) == before
+    assert "Row reconciliation failed table=fact_orders" in caplog.text

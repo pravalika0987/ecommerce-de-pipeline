@@ -50,11 +50,17 @@ def run(month=None, retries=2):
     if retries < 0:
         raise ValueError("retries must be non-negative")
 
+    mode = f"incremental month={month}" if month is not None else "full load"
     started = time.perf_counter()
     completed = False
     try:
         for attempt in range(1, retries + 2):
-            log.info("Pipeline attempt %s/%s started", attempt, retries + 1)
+            log.info(
+                "Pipeline attempt %s/%s started mode=%s",
+                attempt,
+                retries + 1,
+                mode,
+            )
             try:
                 tables = _run_stage("extract", extract)
                 tables = _run_stage("transform", transform, tables)
@@ -63,31 +69,35 @@ def run(month=None, retries=2):
             except RETRYABLE_ERRORS as exc:
                 if attempt > retries:
                     log.error(
-                        "Transient error on final attempt %s/%s: %s",
+                        "Transient error on final attempt %s/%s mode=%s: %s",
                         attempt,
                         retries + 1,
+                        mode,
                         exc,
                     )
                     raise
                 delay = 2**attempt
                 log.warning(
-                    "Transient error on attempt %s/%s: %s; retrying in %s seconds",
+                    "Transient error on attempt %s/%s mode=%s: %s; "
+                    "retrying in %s seconds",
                     attempt,
                     retries + 1,
+                    mode,
                     exc,
                     delay,
                 )
                 time.sleep(delay)
             else:
-                log.info("Pipeline complete month=%s", month or "full")
+                log.info("Pipeline complete mode=%s", mode)
                 completed = True
                 return
     finally:
         status = "completed" if completed else "failed"
         log.info(
-            "Pipeline %s duration_seconds=%.2f",
+            "Pipeline %s duration_seconds=%.2f mode=%s",
             status,
             time.perf_counter() - started,
+            mode,
         )
 
 

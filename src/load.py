@@ -101,6 +101,23 @@ def _table_exists(conn, name):
     ).fetchone() is not None
 
 
+def _count_rows(conn, name, month=None):
+    quoted_name = _quote_identifier(name)
+    if month is not None and name == "fact_orders":
+        query = f"SELECT COUNT(*) FROM {quoted_name} WHERE order_month=?"
+        parameters = (month,)
+    elif month is not None and name == "fact_order_items":
+        query = (
+            f"SELECT COUNT(*) FROM {quoted_name} WHERE order_id IN "
+            "(SELECT order_id FROM fact_orders WHERE order_month=?)"
+        )
+        parameters = (month,)
+    else:
+        query = f"SELECT COUNT(*) FROM {quoted_name}"
+        parameters = ()
+    return conn.execute(query, parameters).fetchone()[0]
+
+
 def _delete_order_items(conn, order_ids):
     for start in range(0, len(order_ids), ORDER_ID_DELETE_BATCH_SIZE):
         batch = order_ids[start : start + ORDER_ID_DELETE_BATCH_SIZE]
@@ -113,8 +130,11 @@ def _delete_order_items(conn, order_ids):
 
 def load(tables, month=None):
     PROCESSED.mkdir(parents=True, exist_ok=True)
+    scope = f"month={month}" if month is not None else "full"
+    log.info("SQLite load started scope=%s", scope)
     conn = sqlite3.connect(DB_PATH)
     loaded_tables = []
+    reconciliations = []
     try:
         conn.execute("BEGIN")
         month_orders = None
@@ -172,13 +192,54 @@ def load(tables, month=None):
                 _replace_table(df, name, conn)
 
             loaded_tables.append((name, df))
+
+        for name, dataframe in loaded_tables:
+            count_month = (
+                month
+                if month is not None and name in ("fact_orders", "fact_order_items")
+                else None
+            )
+            expected_rows = len(dataframe)
+            loaded_rows = _count_rows(conn, name, count_month)
+            table_scope = f"month={count_month}" if count_month is not None else "full"
+            if loaded_rows != expected_rows:
+                log.error(
+                    "Row reconciliation failed table=%s scope=%s "
+                    "transformed_rows=%s loaded_rows=%s",
+                    name,
+                    table_scope,
+                    expected_rows,
+                    loaded_rows,
+                )
+                raise RuntimeError(
+                    f"Row reconciliation failed for {name} ({table_scope}): "
+                    f"transformed rows={expected_rows}, loaded rows={loaded_rows}"
+                )
+            reconciliations.append(
+                (name, dataframe, table_scope, expected_rows, loaded_rows)
+            )
+
         conn.commit()
     except Exception:
+        log.exception("SQLite load failed scope=%s", scope)
         conn.rollback()
         raise
     finally:
         conn.close()
 
-    for name, df in loaded_tables:
+    for name, df, table_scope, expected_rows, loaded_rows in reconciliations:
+        log.info(
+            "Reconciliation passed table=%s scope=%s transformed_rows=%s "
+            "loaded_rows=%s",
+            name,
+            table_scope,
+            expected_rows,
+            loaded_rows,
+        )
+        log.info(
+            "Loaded SQLite table=%s rows=%s scope=%s",
+            name,
+            loaded_rows,
+            table_scope,
+        )
         df.to_csv(PROCESSED / f"{name}.csv", index=False)
-        log.info("Loaded %s rows=%s", name, len(df))

@@ -17,5 +17,10 @@ def extract():
     for name, filename in FILES.items():
         path=RAW/filename
         tables[name]=pd.read_csv(path)
-        log.info("Extracted %s rows=%s cols=%s", name, len(tables[name]), len(tables[name].columns))
+        log.info(
+            "Extracted table=%s rows=%s columns=%s",
+            name,
+            len(tables[name]),
+            len(tables[name].columns),
+        )
     return tables
