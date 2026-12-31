@@ -4,6 +4,8 @@ DB = Path(__file__).resolve().parents[1] / "data" / "warehouse.db"
 def q(sql):
     with sqlite3.connect(DB) as c:
         return c.execute(sql).fetchone()[0]
+def test_full_load_count():
+    assert q("SELECT COUNT(*) FROM fact_orders") == 99441
 def test_fact_orders_grain():
     assert q("SELECT COUNT(*) FROM fact_orders") == q("SELECT COUNT(DISTINCT order_id) FROM fact_orders")
 def test_no_negative_payment():
