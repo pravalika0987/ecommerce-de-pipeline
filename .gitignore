@@ -1,0 +1,7 @@
+.venv/
+data/raw/*.csv
+data/*.db
+__pycache__/
+*.csv
+*.db
+data/processed/*.csv
