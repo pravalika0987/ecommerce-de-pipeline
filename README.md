@@ -24,7 +24,11 @@ flowchart LR
 4. Copy Olist CSVs into `data/raw/`
 5. Full load: `python src/pipeline.py`
 6. Incremental month: `python src/pipeline.py --month 2018-01`
-Re-running same month deletes and reloads only that month: idempotent, no duplicates.
+Re-running the same month replaces that month's `fact_orders` and matching
+`fact_order_items`; dimension tables are fully refreshed on each incremental run.
+The monthly fact load is idempotent.
+7. Tests: install `pytest` with `python -m pip install pytest`, then run
+   `python -m pytest`.
 
 ## Roadmap inside this repo
 Week 1-2 local ETL + star schema (src/), Week 3 PySpark (src/etl_pyspark.py), Week 4 AWS S3/Athena (aws/), Week 5 Airflow (airflow/dags/), Week 6 GitHub polish.

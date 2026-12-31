@@ -31,14 +31,15 @@ def transform(t):
     fact["payment_diff"]=(fact.get("total_payment",0)-fact["order_value"]).abs()
     # item-grain fact for category/seller revenue
     fact_items=items.copy()
-    if "products" in t and not fact_items.empty:
+    if "products" in t:
         products=t["products"].copy()
         if "translation" in t: products=products.merge(t["translation"],on="product_category_name",how="left",validate="many_to_one")
-        cols=[c for c in ["product_id","product_category_name","product_category_name_english"] if c in products]
-        fact_items=fact_items.merge(products[cols],on="product_id",how="left",validate="many_to_one")
+        if not fact_items.empty:
+            cols=[c for c in ["product_id","product_category_name","product_category_name_english"] if c in products]
+            fact_items=fact_items.merge(products[cols],on="product_id",how="left",validate="many_to_one")
     out={"fact_orders":fact,"fact_order_items":fact_items}
     if "customers" in t: out["dim_customers"]=t["customers"].drop_duplicates("customer_id")
-    if "products" in t: out["dim_products"]=products.drop_duplicates("product_id") if "translation" in t else t["products"].drop_duplicates("product_id")
+    if "products" in t: out["dim_products"]=products.drop_duplicates("product_id")
     if "sellers" in t: out["dim_sellers"]=t["sellers"].drop_duplicates("seller_id")
     dates=pd.date_range(fact["order_purchase_timestamp"].min(),fact["order_purchase_timestamp"].max(),freq="D")
     out["dim_date"]=pd.DataFrame({"date":dates,"year":dates.year,"month":dates.month,"day":dates.day,"day_name":dates.day_name()})

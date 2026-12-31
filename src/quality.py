@@ -4,8 +4,14 @@ def run_quality_checks(tables):
     fact=tables["fact_orders"]; errors=[]
     for name, dataframe in tables.items():
         log.info("Quality input table=%s rows=%s", name, len(dataframe))
+    if fact.empty: errors.append("empty fact_orders")
     if fact["order_id"].isnull().any(): errors.append("null order_id")
     if fact["order_id"].duplicated().any(): errors.append("duplicate order_id in fact_orders")
+    if (
+        "order_purchase_timestamp" in fact
+        and fact["order_purchase_timestamp"].isnull().any()
+    ):
+        errors.append("null or invalid order_purchase_timestamp in fact_orders")
     if "total_payment" in fact and (fact["total_payment"]<0).any(): errors.append("negative total_payment")
 
     for table_name, key in [

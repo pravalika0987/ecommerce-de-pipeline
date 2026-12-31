@@ -180,8 +180,6 @@ def load(tables, month=None):
                 else:
                     _replace_table(df, name, conn)
             else:
-                if df.empty:
-                    continue
                 # Dimensions are fully replaced during an incremental fact load.
                 if month is not None:
                     log.info(

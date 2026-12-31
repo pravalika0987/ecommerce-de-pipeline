@@ -219,12 +219,29 @@ def test_transform_keeps_orders_with_empty_items():
     items = pd.DataFrame(
         columns=["order_id", "order_item_id", "price", "freight_value"]
     )
+    products = pd.DataFrame(
+        {"product_id": ["p1"], "product_category_name": ["category"]}
+    )
+    translation = pd.DataFrame(
+        {
+            "product_category_name": ["category"],
+            "product_category_name_english": ["translated"],
+        }
+    )
 
-    result = transform({"orders": orders, "items": items})
+    result = transform(
+        {
+            "orders": orders,
+            "items": items,
+            "products": products,
+            "translation": translation,
+        }
+    )
 
     assert len(result["fact_orders"]) == 1
     assert result["fact_order_items"].empty
     assert result["fact_orders"].loc[0, "order_value"] == 0
+    assert result["dim_products"].loc[0, "product_category_name_english"] == "translated"
 
 
 def test_transform_fails_when_required_order_column_is_missing():
@@ -255,6 +272,29 @@ def test_transform_coerces_invalid_order_date():
     assert pd.isna(fact.loc[1, "order_purchase_timestamp"])
     assert pd.isna(fact.loc[1, "order_month"])
     assert len(fact) == 2
+
+
+def test_quality_rejects_empty_fact_orders():
+    tables = _sample_tables()
+    tables["fact_orders"] = tables["fact_orders"].iloc[0:0]
+
+    with pytest.raises(ValueError, match="empty fact_orders"):
+        run_quality_checks(tables)
+
+
+def test_quality_rejects_invalid_purchase_timestamp():
+    tables = _sample_tables()
+    tables["fact_orders"]["order_purchase_timestamp"] = [
+        pd.Timestamp("2018-01-01"),
+        pd.NaT,
+        pd.Timestamp("2018-02-01"),
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match="null or invalid order_purchase_timestamp in fact_orders",
+    ):
+        run_quality_checks(tables)
 
 
 def test_incremental_month_with_no_orders_removes_old_month_slice(
@@ -295,6 +335,26 @@ def test_incremental_month_with_no_orders_removes_old_month_slice(
             "WHERE order_id IN (?, ?)",
             tuple(january_order_ids),
         ) == 0
+
+
+def test_full_load_replaces_existing_rows_with_empty_dataframe(
+    tmp_path, monkeypatch
+):
+    database = tmp_path / "warehouse.db"
+    monkeypatch.setattr(load_module, "DB_PATH", database)
+    monkeypatch.setattr(load_module, "PROCESSED", tmp_path / "processed")
+    tables = _sample_tables()
+    load_module.load(tables)
+
+    tables["fact_order_items"] = tables["fact_order_items"].iloc[0:0]
+    load_module.load(tables)
+
+    with sqlite3.connect(database) as conn:
+        assert _count(conn, "fact_order_items") == 0
+        assert _primary_key_columns(conn, "fact_order_items") == (
+            "order_id",
+            "order_item_id",
+        )
 
 
 def test_mid_load_failure_rolls_back_existing_database(
